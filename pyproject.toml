@@ -37,6 +37,7 @@ packages = ["src/valxel"]
 [tool.ruff]
 line-length = 110
 target-version = "py312"
+extend-exclude = [".github"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "SIM", "RUF"]
