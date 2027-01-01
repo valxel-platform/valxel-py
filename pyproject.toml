@@ -1,6 +1,6 @@
 [project]
 name = "valxel"
-version = "0.1.0"
+version = "1.0.0"
 description = "The Valxel platform's contract- and security-critical code for Python components: the audit record, product events, flag cohorts and telemetry conventions."
 requires-python = ">=3.12"
 license = "MIT"

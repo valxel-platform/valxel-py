@@ -10,10 +10,10 @@ each. Record them where they happen:
 
 Each event goes three places, all counts:
 
-- in a service, the Prometheus counter `valxel_events_total{event="referral_triaged"}` on /metrics, which a
-  goal's metric can read (`sum(increase(valxel_events_total{event="referral_triaged"}[$window]))`);
+- the Prometheus counter `<component>_events_total{event="referral_triaged"}` on /metrics. A
+  goal's metric can read (`sum(increase(<component>_events_total{event="referral_triaged"}[$window]))`);
 - a summary line, which the tool counts in staging to prove every event fires before release:
-  `valxel.events {"referral_triaged":12}`. Services log it once a minute (`start_reporting`);
+  `product.events {"referral_triaged":12}`. Services log it once a minute (`start_reporting`);
   a job, whose process is too short-lived for /metrics, once at the end of its run (`report`);
 - the current unit of work's flag cohorts (`cohorts.event`), so a gradual release can compare how
   often users with a feature on do it against users with it off.
@@ -31,12 +31,12 @@ import re
 import threading
 from collections.abc import Iterator
 from typing import Any
+from weakref import WeakKeyDictionary
 
 from valxel import cohorts
 
-MARKER = "valxel.events"
-METRIC = "valxel_events"
-log = logging.getLogger("valxel.events")
+MARKER = "product.events"
+log = logging.getLogger("product.events")
 NAME = re.compile(r"[a-z][a-z0-9_]*(\.[a-z0-9_]+)*")
 _ATTRIBUTE = re.compile(r"[a-z][a-z0-9_]*")
 PERSONAL = frozenset(
@@ -182,29 +182,42 @@ def start_reporting(period_s: float = 60.0) -> None:
 class Collector:
     """The counter on /metrics: one sample per event and set of categories."""
 
+    def __init__(self, prefix: str) -> None:
+        self.metric = f"{prefix}_events"
+
     def collect(self) -> Iterator[Any]:
         from prometheus_client.core import Metric
 
-        m = Metric(METRIC, "Product events the feature goals count", "counter")
+        m = Metric(self.metric, "Product events the feature goals count", "counter")
         with _lock:
             totals = dict(_totals)
         for (event, attrs), n in sorted(totals.items()):
-            m.add_sample(f"{METRIC}_total", {"event": event, **dict(attrs)}, float(n))
+            m.add_sample(f"{self.metric}_total", {"event": event, **dict(attrs)}, float(n))
         yield m
 
     def describe(self) -> list[Any]:
-        return []
+        from prometheus_client.core import Metric
+
+        return [Metric(self.metric, "Product events the feature goals count", "counter")]
 
 
-_registered: set[int] = set()
+_registered: WeakKeyDictionary[Any, str] = WeakKeyDictionary()
+_registration_lock = threading.Lock()
 
 
-def register(registry: Any) -> None:
-    """Expose the counter on a prometheus_client registry (the app's /metrics), once per registry."""
-    if id(registry) in _registered:
-        return
-    _registered.add(id(registry))
-    registry.register(Collector())
+def register(registry: Any, *, metric_prefix: str) -> None:
+    """Expose this process's events using the component literal provided at generation."""
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", metric_prefix) or (metric_prefix + "_").startswith(
+        ("valxel_", "http_", "spring_", "jvm_", "process_", "kafka_", "otel_")
+    ):
+        raise ValueError("Invalid generated metric prefix")
+    with _registration_lock:
+        if registry in _registered:
+            if _registered[registry] != metric_prefix:
+                raise ValueError("The registry already belongs to a different component")
+            return
+        registry.register(Collector(metric_prefix))
+        _registered[registry] = metric_prefix
 
 
 def reset() -> None:

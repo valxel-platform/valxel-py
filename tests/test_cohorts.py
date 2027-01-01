@@ -70,7 +70,7 @@ def test_outside_a_request_nothing_is_counted_and_reports_are_logged(caplog):
     cohorts.seen(KEY, True)
     cohorts.seen("not a key!", True)
     cohorts.end(token, failed=False, elapsed_ms=cohorts.SLOW_MS + 1)
-    with caplog.at_level(logging.INFO, logger="valxel.cohorts"):
+    with caplog.at_level(logging.INFO, logger="product.flag_cohorts"):
         cohorts.report()
     assert [r.getMessage() for r in caplog.records] == [
         cohorts.MARKER

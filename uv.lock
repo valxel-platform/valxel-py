@@ -1133,7 +1133,7 @@ wheels = [
 
 [[package]]
 name = "valxel"
-version = "0.1.0"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
