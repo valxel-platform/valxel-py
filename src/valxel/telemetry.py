@@ -48,7 +48,7 @@ class JsonFormatter(logging.Formatter):
             "@timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
             "log.level": record.levelname,
             "log.logger": record.name,
-            "message": record.getMessage(),
+            "message": "exception" if record.exc_info else record.getMessage(),
             "service.name": self.service,
         }
         ctx = trace.get_current_span().get_span_context()
@@ -61,7 +61,13 @@ class JsonFormatter(logging.Formatter):
             out.update({k: v for k, v in fields.items() if k not in out})
         if record.exc_info:
             out["error.type"] = record.exc_info[0].__name__ if record.exc_info[0] else ""
-            out["error.stack_trace"] = self.formatException(record.exc_info)
+            # A formatted traceback includes the exception text, source lines and paths.
+            frames = []
+            tb = record.exc_info[2]
+            while tb is not None:
+                frames.append(f"{tb.tb_frame.f_code.co_name}:{tb.tb_lineno}")
+                tb = tb.tb_next
+            out["error.stack_trace"] = "\n".join(frames)
         return json.dumps(out, default=str)
 
 

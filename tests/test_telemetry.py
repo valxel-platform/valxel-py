@@ -33,12 +33,14 @@ def test_errors_are_logged_with_their_type() -> None:
     fmt = telemetry.JsonFormatter("svc")
     try:
         raise ValueError("boom")
-    except ValueError:
+    except ValueError as exc:
         import sys
 
-        rec = logging.LogRecord("app", logging.ERROR, __file__, 1, "failed", (), sys.exc_info())
+        rec = logging.LogRecord("app", logging.ERROR, __file__, 1, "failed %s", (exc,), sys.exc_info())
     line = json.loads(fmt.format(rec))
-    assert line["error.type"] == "ValueError" and "boom" in line["error.stack_trace"]
+    assert line["error.type"] == "ValueError"
+    assert "test_errors_are_logged_with_their_type:" in line["error.stack_trace"]
+    assert "boom" not in fmt.format(rec) and __file__ not in fmt.format(rec)
 
 
 def test_logging_goes_to_stdout_as_json(capsys: object) -> None:
