@@ -33,14 +33,14 @@ def test_events_are_counted_into_one_summary_line_a_minute():
 
 def test_the_counter_is_on_metrics_with_its_categories():
     registry = CollectorRegistry()
-    events.register(registry)
+    events.register(registry, metric_prefix="orders_worker")
     events.record("referral_triaged", urgency="routine")
     events.record("referral_triaged", urgency="routine")
     events.record("referral_triaged")
     events.drain()  # the summary line resets; the counter never does
     text = generate_latest(registry).decode()
-    assert 'valxel_events_total{event="referral_triaged",urgency="routine"} 2.0' in text
-    assert 'valxel_events_total{event="referral_triaged"} 1.0' in text
+    assert 'orders_worker_events_total{event="referral_triaged",urgency="routine"} 2.0' in text
+    assert 'orders_worker_events_total{event="referral_triaged"} 1.0' in text
 
 
 @pytest.mark.parametrize(
@@ -101,7 +101,43 @@ def test_a_requests_events_count_on_the_side_of_each_flag_it_evaluated():
 def test_the_counter_registers_once_per_registry():
     events.reset()
     registry = CollectorRegistry()
-    events.register(registry)
-    events.register(registry)  # a second app on the same registry doesn't raise
+    events.register(registry, metric_prefix="orders_worker")
+    events.register(
+        registry, metric_prefix="orders_worker"
+    )  # a second app on the same registry doesn't raise
     events.record("referral_triaged", urgency="routine")
-    assert b'valxel_events_total{event="referral_triaged",urgency="routine"} 1.0' in generate_latest(registry)
+    assert b'orders_worker_events_total{event="referral_triaged",urgency="routine"} 1.0' in generate_latest(
+        registry
+    )
+
+
+def test_only_product_markers_and_the_approved_name_are_emitted():
+    assert events.MARKER == "product.events"
+    assert cohorts.MARKER == "product.flag_cohorts"
+    events.record("checked")
+    for prefix in ("billing", "orders_worker"):
+        registry = CollectorRegistry()
+        events.register(registry, metric_prefix=prefix)
+        sample = generate_latest(registry).decode()
+        assert f'{prefix}_events_total{{event="checked"}} 1.0' in sample
+        assert "valxel_" not in sample
+        with pytest.raises(ValueError, match="different component"):
+            events.register(registry, metric_prefix="other")
+
+
+@pytest.mark.parametrize("prefix", ["", "valxel", "valxel_api", "http", "spring_x", "x-y", "1x", "z" * 41])
+def test_reject_unrendered_or_reserved_prefix(prefix):
+    with pytest.raises(ValueError, match="prefix"):
+        events.register(CollectorRegistry(), metric_prefix=prefix)
+
+
+def test_registry_collision_does_not_poison_retry():
+    from prometheus_client import Counter
+
+    registry = CollectorRegistry()
+    existing = Counter("orders_events", "Taken", registry=registry)
+    with pytest.raises(ValueError, match="Duplicated"):
+        events.register(registry, metric_prefix="orders")
+    registry.unregister(existing)
+    events.register(registry, metric_prefix="orders")
+    assert b"orders_events_total" in generate_latest(registry)
